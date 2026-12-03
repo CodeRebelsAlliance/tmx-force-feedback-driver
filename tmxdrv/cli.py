@@ -77,7 +77,12 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 def cmd_monitor(args: argparse.Namespace) -> int:
     try:
-        monitor(interval=args.interval, once=args.once)
+        monitor(
+            interval=args.interval,
+            once=args.once,
+            active_gain=args.active_gain,
+            idle_gain=args.idle_gain,
+        )
     except usb1.USBError as exc:
         _print_error(exc)
         return 1
@@ -95,6 +100,17 @@ def cmd_inputtest(args: argparse.Namespace) -> int:
     from .inputtest import run
 
     return run(args.device, args.seconds, args.json)
+
+
+def cmd_tune(args: argparse.Namespace) -> int:
+    from .init import clear_steering_deadzone
+
+    result = clear_steering_deadzone(args.device)
+    if result is None:
+        return 1
+    for name, (flat, fuzz) in result.items():
+        print(f"{name}: flat={flat} fuzz={fuzz}")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -123,6 +139,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_mon = sub.add_parser("monitor", help="initialize the wheel whenever it appears")
     p_mon.add_argument("--interval", type=float, default=0.5, help="poll interval (s)")
     p_mon.add_argument("--once", action="store_true", help="run one pass and exit")
+    p_mon.add_argument(
+        "--active-gain",
+        type=lambda s: int(s, 0),
+        default=0xBFFE,
+        help="FF gain while a game has the wheel open (default: 0xBFFE)",
+    )
+    p_mon.add_argument(
+        "--idle-gain",
+        type=lambda s: int(s, 0),
+        default=0,
+        help="FF gain when no game has the wheel open (default: 0)",
+    )
     p_mon.set_defaults(func=cmd_monitor)
 
     p_doc = sub.add_parser("doctor", help="diagnose common problems")
@@ -140,6 +168,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_input.add_argument("--seconds", type=float, default=20.0, help="capture duration")
     p_input.add_argument("--json", action="store_true", help="machine-readable output")
     p_input.set_defaults(func=cmd_inputtest)
+
+    p_tune = sub.add_parser(
+        "tune", help="clear the artificial ABS_X flat/fuzz steering deadzone"
+    )
+    p_tune.add_argument(
+        "-d",
+        "--device",
+        default="/dev/input/by-id/usb-Thrustmaster_Thrustmaster_TMX_Racing_Wheel-event-joystick",
+        help="evdev event node",
+    )
+    p_tune.set_defaults(func=cmd_tune)
 
     p_ff = sub.add_parser("fftest", help="upload/play evdev force-feedback effects")
     from .fftest import add_arguments as add_ff_arguments

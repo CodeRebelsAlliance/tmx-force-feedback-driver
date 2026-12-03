@@ -25,20 +25,25 @@ Tested on:
 | Wheel | Thrustmaster TMX, USB `044f:b65d` → `044f:b67f` |
 | Firmware | v20 (vendor request 86: `56 14 00 00`) |
 | Input/FF driver | `hid-t150` (DKMS, already installed) |
-| Game | _to be recorded_ |
+| Game | Euro Truck Simulator 2 (app 227300, native Linux) |
 
-Verified so far:
+Verified on the hardware:
 
 * cold attach shows `b67e` then `b65d`; `b65d` has no evdev node
 * libusb request `0x41/83/wValue=0x0007` switches `b65d` → `b67f`
 * `b67f` binds `hid-t150` automatically and creates `event15`/`js1`
-* firmware, range (270/900), gain and autocenter sysfs attributes are present
-* `FF_CONSTANT`, `FF_PERIODIC`, `FF_SINE`, `FF_SAW_UP`, `FF_SAW_DOWN`,
-  `FF_SPRING`, `FF_DAMPER`, `FF_RUMBLE`, `FF_GAIN` are advertised
-* effect upload and erase succeed for all six effect types (no motor playback
-  yet)
+* firmware v20; range 270↔900 write/readback works
+* steering swept 0–65426; all three pedals 0–1023; 13 buttons; D-pad
+* `FF_CONSTANT` (both directions), `FF_SINE`, `FF_SPRING`, `FF_DAMPER`
+  are felt; stop-on-interrupt is immediate
+* ETS2 sees one TMX, steering/pedals/buttons work, and in-game steering gives
+  steady resistance with the settings below
+* the large centre deadzone was removed by clearing `ABS_X` `flat/fuzz`
+* unplug/replug is re-initialized automatically; FFB survives
+* game exit leaves no residual force (userspace gain watchdog)
+* reboot persistence: pending the final reboot test
 
-Pending hardware checks are marked in [Verification](#verification).
+The detailed evidence is in [docs/TESTLOG.md](docs/TESTLOG.md).
 
 ## Requirements
 
@@ -175,14 +180,47 @@ python3 -m tmxdrv fftest --effect all --upload-only
 Motor tests require explicit confirmation and a free wheel:
 
 ```sh
-# Start low and short.  Hold the wheel loosely; it will move.
+# 1 second, 75% gain.  Hold the wheel loosely; it will move.
 python3 -m tmxdrv fftest --effect constant --play --enable-motion \
-    --gain 0x2000 --level 0x2000 --duration 1
+    --gain 0xBFFE --level 0x7FFF --duration 1 --direction 90
 ```
 
 Then test `sine`, `spring` and `damper` the same way.  The tool always sends
 stop and erase on exit, including Ctrl-C.  Record what is actually felt; an
-upload alone is not proof that the motor moved.
+upload alone is not proof that the motor moved.  A 12.5% gain / 0x2000 pulse
+was below the feel threshold on this TMX; 75% is a useful first test.
+
+### Steering deadzone
+
+`hid-t150` advertises `flat=4095` (about 6.25% of the 900° range) on
+`ABS_X`.  ETS2 honours that as a large centre deadzone even when its own
+deadzone is zero.  The initializer clears the advisory `flat`/`fuzz` values:
+
+```sh
+python3 -m tmxdrv tune
+# ABS_X: flat=0 fuzz=0
+```
+
+The monitor re-applies this after every hotplug.  The game must be restarted
+(or at least re-open the device) to re-read the axis info; ETS2’s log then
+shows `created axis (0): X ... fuzz: 0, flat: 0`.
+
+### Game-exit safety
+
+`hid-t150`’s `input_close` does not send a global stop.  If a game exits while
+a constant effect is active, the wheel can keep pulling.  The monitor is also
+a watchdog: it scans for processes holding the evdev node.  With no opener it
+sets `FF_GAIN=0`; when a game opens the wheel it restores `0xBFFE` (75%).
+The transition is logged:
+
+```
+FF gain 0 (idle; 0 game opener(s))
+FF gain 49150 (active; 1 game opener(s))
+FF gain 0 (idle; 0 game opener(s))
+```
+
+Use `--idle-gain` / `--active-gain` to change the values.  This is why the
+wheel goes light when ETS2 exits.
 
 ### Range
 
@@ -199,11 +237,38 @@ is only a fallback.
 
 ### Game
 
-Launch a game with the wheel in `b67f`, confirm it sees exactly one wheel
-(not a generic X-Box pad), map steering/pedals/buttons, and verify force
-feedback in a short drive.  Candidate titles installed on this machine:
-Euro Truck Simulator 2, American Truck Simulator, Assetto Corsa, Assetto
-Corsa Competizione, BeamNG.drive, Forza Horizon 5.
+Euro Truck Simulator 2 was used for the in-game verification.  ETS2 logs:
+
+```
+Using '/dev/input/event15@usb-044f:b67f...' ('Thrustmaster Thrustmaster TMX
+Racing Wheel') as ui_joy.
+```
+
+It sees one wheel, steering/pedals/buttons work, and steering gives steady
+resistance.  The verified FFB settings were:
+
+| ETS2 setting | Value |
+|---|---|
+| Force Feedback | checked |
+| Overall Gain | 160% |
+| Centering at High Speed | 100% |
+| Centering at Low Speed | 100% |
+| Internal Friction | 100% |
+| Engine Resonance | 0% |
+| Terrain Surface | 0% |
+| Bumps | 0% |
+| Collisions | 50% |
+| Gearbox Grind | 32% |
+| Understeer Slip | 100% |
+| Assisted Steering | 100% |
+
+The profile also has `c_stm_simple 0.0`.  Add Engine Resonance or Bumps back
+to taste; they add vibration on top of the steering resistance.  The stock
+`ffb_lut.sii` is absent in this profile; ETS2 uses its default curve.
+
+Other installed titles that can be tested the same way: American Truck
+Simulator, Assetto Corsa, Assetto Corsa Competizione, BeamNG.drive, Forza
+Horizon 5.
 
 ## How it works
 
@@ -239,6 +304,16 @@ the installed driver for the standard evdev/FF interface.  If a no-kernel-module
 requirement is added, the protocol notes above are the starting point for a
 uinput implementation.
 
+## Investigation notes
+
+An `LD_PRELOAD` shim (`tools/ff_direction_shim.c`) was tried to compensate a
+suspected constant-direction bug in `hid-t150`.  It fixed direction-0 forces
+in isolation, but ETS2 puts its steering force on directions 0x4000/0xC000;
+the shim rotated those to zero and left only the game’s vibration component.
+It is therefore **not used** in the verified path.  The source and wrapper
+remain in `tools/` for experiments; the wrapper only preloads the shim when
+`TMX_FF_SHIM=1` is set.
+
 ## Safety
 
 * No firmware changes are made.
@@ -246,6 +321,8 @@ uinput implementation.
 * `fftest` refuses motor playback unless `--enable-motion` is passed; start
   with a low gain and a short duration, and keep hands clear.
 * The wheel is left stopped and effects are erased on normal exit and Ctrl-C.
+* The monitor sets `FF_GAIN=0` when no process has the wheel open and restores
+  it when a game opens the wheel, so a game crash/exit cannot leave a pull.
 
 ## Troubleshooting
 
@@ -259,3 +336,10 @@ uinput implementation.
 * Two wheels in a game — remove the old autoload rule and ensure only
   `hid-t150` is bound to `b67f`; do not load `hid-tmff2` for the TMX.
 * Old `tmdrv` process at 100% CPU — it is the obsolete udev rule; remove it.
+* Wheel still pulls after a game exits — the monitor watchdog should set gain
+  0 within 0.5 s.  Check `systemctl status tmx-init` and the monitor log.  As
+  an immediate manual stop:
+  `python3 -c "import evdev; from evdev import ecodes; d=evdev.InputDevice('/dev/input/event15'); d.write_event(evdev.InputEvent(0,0,ecodes.EV_FF,ecodes.FF_GAIN,0)); d.syn()"`
+* In-game FFB is vibration-only — the direction shim must not be loaded.
+  Check the game’s `LD_PRELOAD` (it should contain only Steam’s overlay) and
+  remove any `tmx-ff-wrapper.sh %command%` Steam launch option.

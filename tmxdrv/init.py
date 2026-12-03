@@ -130,6 +130,116 @@ def wait_for_input_node(timeout: float = 5.0, interval: float = 0.1) -> str | No
     return None
 
 
+def event_device_openers(node: str, exclude_pid: int | None = None) -> int:
+    """Count processes that have *node* open.
+
+    Used as a safety watchdog: when the last game closes the evdev device,
+    hid-t150 can leave a constant effect running (its input_close does not
+    send a global stop).  We can stop the motor from userspace by setting
+    FF_GAIN to zero, then restore the gain when a process opens it again.
+    """
+
+    try:
+        target = os.path.realpath(node)
+    except OSError:
+        return 0
+    if exclude_pid is None:
+        exclude_pid = os.getpid()
+    count = 0
+    try:
+        pids = os.listdir("/proc")
+    except OSError:
+        return 0
+    for pid_s in pids:
+        if not pid_s.isdigit() or int(pid_s) == exclude_pid:
+            continue
+        fd_dir = f"/proc/{pid_s}/fd"
+        try:
+            fds = os.listdir(fd_dir)
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                if os.readlink(os.path.join(fd_dir, fd)) == target:
+                    count += 1
+                    break
+            except OSError:
+                continue
+    return count
+
+
+def set_ff_gain(node: str, gain: int) -> bool:
+    """Write an FF_GAIN event to *node*; return True on success."""
+
+    gain = max(0, min(0xFFFF, gain))
+    try:
+        import evdev
+    except ImportError:
+        log.warning("python-evdev is unavailable; cannot set FF gain")
+        return False
+    try:
+        dev = evdev.InputDevice(node)
+    except OSError as exc:
+        log.debug("cannot open %s to set gain: %s", node, exc)
+        return False
+    try:
+        dev.write_event(
+            evdev.InputEvent(0, 0, evdev.ecodes.EV_FF, evdev.ecodes.FF_GAIN, gain)
+        )
+        dev.syn()
+        return True
+    except OSError as exc:
+        log.debug("could not set FF gain on %s: %s", node, exc)
+        return False
+    finally:
+        dev.close()
+
+
+def clear_steering_deadzone(node: str) -> dict[str, tuple[int, int]] | None:
+    """Clear the artificial evdev ``flat``/``fuzz`` on the steering axis.
+
+    hid-t150 advertises ``flat=4095`` (about 6.25% of the 900 degree range)
+    for ABS_X.  ETS2 honours that as a large centre deadzone even when the
+    in-game deadzone is zero.  ``flat`` is advisory metadata, so clearing it
+    from userspace is safe and survives until the input device is recreated;
+    the monitor re-applies it after every hotplug.
+
+    Returns the new (flat, fuzz) values, or None if the node could not be
+    opened or the ioctl is unsupported.
+    """
+
+    try:
+        import evdev
+    except ImportError:
+        log.warning("python-evdev is unavailable; cannot clear steering deadzone")
+        return None
+
+    try:
+        dev = evdev.InputDevice(node)
+    except OSError as exc:
+        log.warning("cannot open %s to clear deadzone: %s", node, exc)
+        return None
+
+    try:
+        code = evdev.ecodes.ABS_X
+        old = dev.absinfo(code)
+        if old.flat or old.fuzz:
+            dev.set_absinfo(code, flat=0, fuzz=0)
+            log.info(
+                "cleared ABS_X deadzone on %s (flat %d -> 0, fuzz %d -> 0)",
+                node,
+                old.flat,
+                old.fuzz,
+            )
+        new = dev.absinfo(code)
+        return {"ABS_X": (new.flat, new.fuzz)}
+    except OSError as exc:
+        log.warning("could not clear ABS_X deadzone on %s: %s", node, exc)
+        return None
+    finally:
+        dev.close()
+
+
 def _result_for(device: WheelDevice, changed: bool, notes: list[str] | None = None) -> InitResult:
     result = InitResult(changed=changed, device=device, notes=list(notes or []))
     if device.pid == PID_FULL:
@@ -151,6 +261,13 @@ def _result_for(device: WheelDevice, changed: bool, notes: list[str] | None = No
             )
         if result.input_node is None:
             result.notes.append("no evdev node appeared")
+        else:
+            deadzone = clear_steering_deadzone(result.input_node)
+            if deadzone is None:
+                result.notes.append(
+                    "could not clear the ABS_X flat/fuzz deadzone; "
+                    "the game may show a large centre deadzone"
+                )
     else:
         # In pre-init mode the firmware request still works; the model request
         # currently returns EPIPE on this hardware, so it is not used.
@@ -338,12 +455,20 @@ def monitor(
     *,
     interval: float = 0.5,
     once: bool = False,
+    active_gain: int = 0xBFFE,
+    idle_gain: int = 0,
     ctx: usb1.USBContext | None = None,
 ) -> None:
     """Watch for the wheel and initialize it whenever it needs it.
 
     This is the long-running mode used by the systemd user service.  It uses a
     plain poll rather than udev so it also works without root.
+
+    It also acts as a force-feedback safety watchdog.  hid-t150's input_close
+    does not send a global stop, so a game that exits while an effect is
+    active can leave the wheel pulling.  When no process has the evdev node
+    open we set FF_GAIN to ``idle_gain`` (0 by default); when a game opens it
+    we restore ``active_gain``.  The scan excludes this process.
     """
 
     own_ctx = ctx is None
@@ -352,6 +477,8 @@ def monitor(
     assert ctx is not None
     last_state: tuple[int, int, int] | None = None
     next_attempt = 0.0
+    watch_node: str | None = None
+    watch_gain: int | None = None
     try:
         while True:
             wheels = find_wheels(ctx)
@@ -380,6 +507,29 @@ def monitor(
                     # Avoid hammering a device that is present but cannot be
                     # switched (permissions, hub problem, firmware state...).
                     next_attempt = time.monotonic() + 5.0
+
+            full = next((w for w in wheels if w.pid == PID_FULL), None)
+            if full is None:
+                watch_node = None
+                watch_gain = None
+            else:
+                node = find_input_node()
+                if node is None:
+                    watch_node = None
+                    watch_gain = None
+                else:
+                    openers = event_device_openers(node)
+                    desired = active_gain if openers > 0 else idle_gain
+                    if node != watch_node or desired != watch_gain:
+                        if set_ff_gain(node, desired):
+                            log.info(
+                                "FF gain %d (%s; %d game opener(s))",
+                                desired,
+                                "active" if openers else "idle",
+                                openers,
+                            )
+                            watch_node = node
+                            watch_gain = desired
 
             if once:
                 return

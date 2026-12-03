@@ -211,7 +211,9 @@ def format_status(status: Status) -> str:
         lines.append("  axes:")
         for name, info in status.axes.items():
             lines.append(
-                f"    {name}: {info['value']} (min {info['min']}, max {info['max']})"
+                f"    {name}: {info['value']} "
+                f"(min {info['min']}, max {info['max']}, "
+                f"flat {info['flat']}, fuzz {info['fuzz']})"
             )
     if status.buttons:
         lines.append(f"  buttons: {len(status.buttons)}")
@@ -246,6 +248,17 @@ def doctor() -> tuple[bool, list[str]]:
     if status.usb_pid == PID_FULL and not status.ff_effects:
         ok = False
         lines.append("FAIL: evdev device exposes no FF effects")
+    if status.usb_pid == PID_FULL:
+        steering = status.axes.get("ABS_X")
+        if steering and (steering.get("flat", 0) or steering.get("fuzz", 0)):
+            ok = False
+            lines.append(
+                "FAIL: ABS_X still advertises flat=%d fuzz=%d; "
+                "games may apply a large centre deadzone"
+                % (steering.get("flat", 0), steering.get("fuzz", 0))
+            )
+        elif steering:
+            lines.append("OK: ABS_X flat/fuzz deadzone is cleared")
 
     # Module and permission diagnostics.
     if os.path.isdir("/sys/module/hid_t150"):

@@ -91,6 +91,26 @@ implementation would have to speak the raw interrupt protocol, not the
 standard HID PID reports.  The repository uses the existing `hid-t150` driver
 for this part and a userspace libusb initializer for the missing mode switch.
 
+## Userspace safety fixes
+
+Two issues are handled outside the kernel driver:
+
+1. **Steering deadzone.** `hid-t150` advertises `ABS_X` with `flat=4095`
+   and `fuzz=255`.  Games such as ETS2 honour `flat` as a centre deadzone
+   even when their own deadzone is zero.  The initializer clears both fields
+   with `EVIOCSABS`; the monitor re-applies this after every hotplug.
+2. **Residual force on game exit.**  `hid-t150`'s `input_close` sends input
+   mode codes but no global effect stop, so a game that exits mid-effect can
+   leave the motor pulling.  The monitor scans for processes holding the
+   evdev node and writes `FF_GAIN=0` when none remain; it restores the active
+   gain when a game opens the wheel.
+
+ETS2 1.42+ uses a single real-time `FF_CONSTANT` effect.  Its steering force
+is carried on directions 0x4000/0xC000 (the directions `hid-t150` already
+projects correctly); the rotating 0x0000/0x8000 components are vibration.
+A userspace direction shim was tried and rejected: rotating all directions
+by −90° turned the steering resistance into pure vibration.
+
 ## References
 
 * <https://github.com/her001/tmdrv>

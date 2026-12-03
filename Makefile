@@ -34,6 +34,7 @@ install-system:
 	install -m 0644 udev/99-tmx-init.rules /etc/udev/rules.d/99-tmx-init.rules
 	install -m 0644 README.md /usr/local/share/doc/tmxdrv/README.md
 	install -m 0644 docs/PROTOCOL.md /usr/local/share/doc/tmxdrv/PROTOCOL.md
+	install -m 0644 docs/TESTLOG.md /usr/local/share/doc/tmxdrv/TESTLOG.md
 	@echo "Installed system files."
 	@echo "Reload udev: udevadm control --reload-rules && udevadm trigger --subsystem-match=usb"
 	@echo "Enable with: systemctl daemon-reload && systemctl enable --now tmx-init.service"
