@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run TMX Control from a source checkout.
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+export TMX_GUI=1
+PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec /usr/bin/python3 -m tmxgui "$@"

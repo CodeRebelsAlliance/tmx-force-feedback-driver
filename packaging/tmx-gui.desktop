@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=TMX Control
+GenericName=Thrustmaster TMX configuration
+Comment=Configure and monitor the Thrustmaster TMX force-feedback wheel
+Exec=@EXEC@
+Icon=tmx-gui
+Terminal=false
+Categories=Settings;HardwareSettings;Game;
+Keywords=Thrustmaster;TMX;steering wheel;force feedback;FFB;
+StartupNotify=true

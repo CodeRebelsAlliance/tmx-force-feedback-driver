@@ -1,18 +1,35 @@
-# Thrustmaster TMX on Linux (CachyOS)
+# TMX Control
 
-Userspace initialization and monitoring for the Thrustmaster TMX racing wheel,
-with force feedback through the existing `hid-t150` evdev driver.
+**Thrustmaster TMX Force Feedback Linux Driver + tray application.**
 
-The TMX does not switch itself to its full PC personality on Linux.  It first
-appears as `044f:b67e` (Xbox/GIP) or `044f:b65d` (generic "Thrustmaster FFB
-Wheel"), with no usable wheel input.  This project sends the vendor mode-switch
-request over libusb, waits for `044f:b67f` to re-enumerate, and keeps a small
-monitor running so the switch also happens after hotplug or reboot.
+TMX Control brings the Thrustmaster TMX into full PC mode on Linux, keeps it
+there across hotplug and reboot, and gives you a native Qt window for the
+settings that normally live in sysfs. It uses the existing `hid-t150` DKMS
+driver for evdev input and force feedback; this project provides the missing
+userspace initializer, a safety watchdog, the GUI and packaging.
 
-Once the wheel is in `b67f`, the already-packaged DKMS driver `hid-t150`
-provides one evdev joystick with steering, pedals, buttons, range/gain sysfs
-controls and force feedback.  This repository does **not** replace or modify
-that driver; it supplies the missing userspace initialization and packaging.
+![TMX Control](docs/screenshot.png)
+
+## Features
+
+- Automatic mode switch `044f:b67e`/`044f:b65d` → `044f:b67f` over libusb.
+- Monitor service for power-on, hotplug and reboot.
+- Lightweight PySide6 window that follows the system theme.
+- Steering-wheel tray icon:
+  - red: no wheel
+  - yellow: initializing
+  - green: ready
+  - blinking red: error
+- Live steering, throttle, brake, clutch, button and D-pad display.
+- Rotation range (270–900°), force-feedback gain and autocenter controls.
+- Short, opt-in constant/sine/spring/damper tests with automatic stop.
+- Removes the artificial `ABS_X flat=4095` centre deadzone that ETS2 honours.
+- Game-exit safety watchdog: sets `FF_GAIN=0` when the last game closes and
+  restores the configured gain when a game opens the wheel.
+- Update checker and optional automatic updates through the CodeRebelsAlliance
+  CDN.
+- Portable installer plus `.deb`/`.rpm` release packages for Arch,
+  Debian/Ubuntu, Fedora, openSUSE and other systemd/udev distributions.
 
 ## Status
 
@@ -22,324 +39,239 @@ Tested on:
 |---|---|
 | Distribution | CachyOS (Arch-based, rolling) |
 | Kernel | `7.3.6-3-cachyos` |
-| Wheel | Thrustmaster TMX, USB `044f:b65d` → `044f:b67f` |
-| Firmware | v20 (vendor request 86: `56 14 00 00`) |
-| Input/FF driver | `hid-t150` (DKMS, already installed) |
+| Wheel | Thrustmaster TMX |
+| USB IDs | `044f:b67e` → `044f:b65d` → `044f:b67f` |
+| Firmware | v20 (`56 14 00 00`) |
+| Input/FF driver | `hid-t150` (DKMS) |
 | Game | Euro Truck Simulator 2 (app 227300, native Linux) |
 
-Verified on the hardware:
+Verified by feel and logs:
 
-* cold attach shows `b67e` then `b65d`; `b65d` has no evdev node
-* libusb request `0x41/83/wValue=0x0007` switches `b65d` → `b67f`
-* `b67f` binds `hid-t150` automatically and creates `event15`/`js1`
-* firmware v20; range 270↔900 write/readback works
-* steering swept 0–65426; all three pedals 0–1023; 13 buttons; D-pad
-* `FF_CONSTANT` (both directions), `FF_SINE`, `FF_SPRING`, `FF_DAMPER`
-  are felt; stop-on-interrupt is immediate
-* ETS2 sees one TMX, steering/pedals/buttons work, and in-game steering gives
-  steady resistance with the settings below
-* the large centre deadzone was removed by clearing `ABS_X` `flat/fuzz`
-* unplug/replug is re-initialized automatically; FFB survives
-* game exit leaves no residual force (userspace gain watchdog)
-* reboot persistence: pending the final reboot test
+- GIP/generic → full PC mode switch and automatic hotplug re-initialization.
+- Steering `0–65426`, three pedals `0–1023`, 13 buttons and the D-pad.
+- Range 270° ↔ 900°.
+- Constant (both directions), sine, spring and damper effects; immediate stop.
+- In-game ETS2 steering resistance, engine/road effects and game-exit stop.
+- Steering deadzone fix confirmed by ETS2’s `flat: 0` axis log.
+- One usable TMX in ETS2.
 
-The detailed evidence is in [docs/TESTLOG.md](docs/TESTLOG.md).
+The detailed evidence is in [docs/TESTLOG.md](docs/TESTLOG.md). The protocol
+notes are in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 ## Requirements
 
-Already present on this machine (no installation performed by this project):
+- Linux with Python 3.10+.
+- PySide6, `pyusb` and `python-evdev`.
+- The `hid-t150` DKMS driver for TMX input and force feedback.
+- systemd and udev for the monitor service and USB permissions (recommended).
+- A desktop with a system tray for the tray icon.
 
-* Python 3 with `python-pyusb` and `python-evdev`
-* `hid-t150` DKMS module (from `t150_driver-dkms-git`) and its dependencies
-* a udev rule or system service that can access `044f:b65d`/`b67e`
-* `fftest`/`jstest` from `joyutils` for optional manual checks
+Install the Python modules with your distribution:
 
-The repository ships a udev rule and systemd units; installation is optional
-and requires your approval because it writes outside the checkout.
+| Distribution | Command |
+|---|---|
+| Arch / CachyOS | `sudo pacman -S python-pyusb python-evdev pyside6` |
+| Debian / Ubuntu | `sudo apt install python3-usb python3-evdev python3-pyside6.qtwidgets` |
+| Fedora | `sudo dnf install python3-pyusb python3-evdev python3-pyside6` |
+| openSUSE | `sudo zypper install python3-pyusb python3-evdev python3-pyside6` |
+| Other | `python3 -m pip install --user pyusb evdev PySide6` |
 
-## Quick start from the checkout
+The installer checks these and prints the right command if something is
+missing. It does **not** install packages or kernel modules automatically.
+
+### `hid-t150` driver
+
+The userspace initializer only switches the wheel into full mode; input and
+force feedback come from `hid-t150`.
+
+- Arch/CachyOS: install `t150_driver-dkms-git` from the AUR, then
+  `sudo modprobe hid-t150`.
+- Debian/Fedora/openSUSE/other: build the DKMS module from
+  <https://github.com/scarburato/t150_driver> following its README, or use a
+  distribution package if one exists.
+- Check with `modinfo hid-t150`. The installer prints a warning if it is
+  missing.
+
+## Install from a release
+
+Download the latest release from
+<https://github.com/CodeRebelsAlliance/tmx-force-feedback-driver/releases>
+or from the CDN app page:
+<https://cdn.by-cra.net/app/cra-apps/tmx-force-feedback-driver>.
+
+### Portable tarball (any distribution)
 
 ```sh
-# read-only status
-python3 -m tmxdrv status
-
-# switch b65d/b67e -> b67f (idempotent)
-python3 -m tmxdrv init
-
-# keep watching and initialize after hotplug
-python3 -m tmxdrv monitor
-
-# diagnose
-python3 -m tmxdrv doctor
-```
-
-If the wheel is already in full mode, `init` prints
-`already initialized` and sends nothing.
-
-## Installation
-
-### User-level (no sudo)
-
-```sh
-make install-user
-systemctl --user daemon-reload
+tar xf TMXForceFeedbackDriver-0.2.0-linux-x64.tar.gz
+cd TMXForceFeedbackDriver-0.2.0
+./install.sh --user
 systemctl --user enable --now tmx-init.service
+tmx-gui
 ```
 
-This installs:
-
-* `~/.local/share/tmxdrv/` — the Python package
-* `~/.local/bin/tmx-init` — the launcher
-* `~/.config/systemd/user/tmx-init.service` — the monitor
-
-The user service starts at login.  The wheel must already be accessible to
-your user; the repository's udev rule grants that.
-
-### System-wide (root, recommended for boot/hotplug before login)
+For a system-wide install:
 
 ```sh
-sudo make install-system
+sudo ./install.sh --system --enable-service
+tmx-gui
+```
+
+The installer copies the Python package, launchers, desktop entry, icon,
+systemd unit and udev rule. A user install asks before using `sudo` to install
+the USB permission rule; use `--no-udev` to skip it. `--no-service` skips the
+monitor unit, and `--no-gui` installs the CLI/monitor only.
+
+### Debian / Ubuntu
+
+```sh
+sudo apt install ./TMXForceFeedbackDriver-0.2.0-linux-x64.deb
+sudo systemctl enable --now tmx-init.service
+tmx-gui
+```
+
+### Fedora / openSUSE
+
+```sh
+sudo dnf install ./TMXForceFeedbackDriver-0.2.0-linux-x64.rpm
+# or: sudo zypper install ./TMXForceFeedbackDriver-0.2.0-linux-x64.rpm
+sudo systemctl enable --now tmx-init.service
+tmx-gui
+```
+
+### Arch / CachyOS
+
+Use the portable tarball installer above, or install the package files from
+the release. The Python dependency names are listed in
+[Requirements](#requirements).
+
+### USB permissions
+
+If you skipped the udev rule, install it manually:
+
+```sh
+sudo install -m 0644 udev/99-tmx-init.rules /etc/udev/rules.d/99-tmx-init.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger --subsystem-match=usb
-sudo systemctl daemon-reload
-sudo systemctl enable --now tmx-init.service
 ```
 
-This installs the package under `/usr/local/lib/tmxdrv`, the launcher
-`/usr/local/bin/tmx-init`, the system unit, and
-`/etc/udev/rules.d/99-tmx-init.rules`.  The system service runs as root, so it
-does not depend on a logged-in session and initializes the wheel at boot and
-on hotplug.
+The rule grants access to `044f:b65d` and `044f:b67e`; full-mode `b67f` is
+handled by `hid-t150`.
 
-### Remove obsolete rules
+## Use
 
-Older attempts on this machine left:
+Launch **TMX Control** from the application menu or run `tmx-gui`. Closing the
+window keeps it in the tray; use the tray menu to show it again or quit.
 
-* `/etc/udev/rules.d/99-tmx-autoload.rules` — starts
-  `/home/leminegaming/Apps/TMX/tmdrv.py` (the file does not exist) and an old
-  `tmdrv-master` copy that can spin at 100% CPU while waiting for `b67f`
-* `/etc/udev/rules.d/99-thrustmaster-tmx.rules` — grants `0666` to the USB
-  nodes
+- **Initialize wheel** switches the wheel to full PC mode.
+- **Wheel settings** writes `range`, `gain` and `autocenter` to the
+  `hid-t150` sysfs device.
+- **Force feedback test** is disabled until you enable motor tests and confirm
+  that the wheel is free to move. Each test is a one-second, low-gain effect
+  with automatic stop and erase.
+- **Updates** checks the CDN. Automatic checks are on by default; automatic
+  installation is opt-in.
+- **Start TMX Control at login** writes a user autostart entry.
 
-After installing this project, remove or disable the obsolete autoload rule
-(with approval) and reload udev:
+The tray icon reflects the state at a glance. Hover it for the current USB
+mode and firmware.
+
+## Automatic updates and CDN
+
+Releases are published as GitHub releases and are automatically indexed by
+the CRA CDN catalog. The app checks:
+
+```text
+https://cdn.by-cra.net/list?source=cra-apps&package=tmx-force-feedback-driver&category=files
+```
+
+It compares semantic versions, downloads the Linux x64 tarball, verifies the
+published SHA-256 checksum, and runs the packaged installer in update mode.
+User installs update in place; system installs use `pkexec` for the root
+prompt. The kernel `hid-t150` module is managed by DKMS, not by this updater.
+
+The CDN catalog source is in the sibling `cdn` repository; the TMX app entry,
+icon, banner and details page live under `app/static/apps/tmx-force-feedback-driver`
+and `app/templates/details/apps/tmx-force-feedback-driver.html`.
+
+## Uninstall
+
+Portable install:
 
 ```sh
-sudo rm /etc/udev/rules.d/99-tmx-autoload.rules
-sudo udevadm control --reload-rules
+./uninstall.sh --user
+# or: sudo ./uninstall.sh --system
 ```
 
-Keep a permissions rule for `b65d`/`b67e`; `99-tmx-init.rules` replaces it.
-
-### Uninstall
+Package install:
 
 ```sh
-make uninstall-user                 # user-level
-sudo make uninstall-system          # system-wide
+sudo apt remove tmx-driver      # Debian/Ubuntu
+sudo dnf remove tmx-driver      # Fedora
 ```
 
-Then reload systemd/udev as printed by the target.
+The uninstaller removes the service, launchers, desktop entry, icon and
+(optionally) the udev rule. Use `--purge` to remove user configuration and
+cache.
 
-## Verification
+## Build from source
 
 ```sh
-python3 -m tmxdrv status
-python3 -m tmxdrv doctor
+git clone https://github.com/CodeRebelsAlliance/tmx-force-feedback-driver
+cd tmx-force-feedback-driver
+make test
+python3 -m tmxgui          # run the GUI from the checkout
+python3 -m tmxdrv status   # CLI status
 ```
 
-Expected full-mode output includes:
-
-```
-TMX: Thrustmaster TMX Racing Wheel (044f:b67f, full PC mode)
-  firmware: v20
-  driver: hid-t150
-  input: /dev/input/event15 (Thrustmaster Thrustmaster TMX Racing Wheel)
-  range: 900 deg, gain: 49150, autocenter: 32767 (disabled)
-  force feedback: FF_RUMBLE, FF_PERIODIC, FF_CONSTANT, FF_SPRING, ...
-```
-
-### Steering, pedals, buttons
-
-No motor movement:
+Build release artifacts:
 
 ```sh
-python3 -m tmxdrv inputtest --seconds 20
+./packaging/build-release.sh 0.2.0
+# dist/TMXForceFeedbackDriver-0.2.0-linux-x64.tar.gz
+# dist/TMXForceFeedbackDriver-0.2.0-linux-x64.deb   (when nfpm is installed)
+# dist/TMXForceFeedbackDriver-0.2.0-linux-x64.rpm
+# dist/TMXForceFeedbackDriver-0.2.0-SHA256SUMS.txt
 ```
 
-Turn the wheel lock-to-lock, press each pedal fully and press every button.
-The report shows min/max per axis and the buttons seen.
-
-### Force feedback
-
-Upload/erase only (no motor movement):
-
-```sh
-python3 -m tmxdrv fftest --effect all --upload-only
-```
-
-Motor tests require explicit confirmation and a free wheel:
-
-```sh
-# 1 second, 75% gain.  Hold the wheel loosely; it will move.
-python3 -m tmxdrv fftest --effect constant --play --enable-motion \
-    --gain 0xBFFE --level 0x7FFF --duration 1 --direction 90
-```
-
-Then test `sine`, `spring` and `damper` the same way.  The tool always sends
-stop and erase on exit, including Ctrl-C.  Record what is actually felt; an
-upload alone is not proof that the motor moved.  A 12.5% gain / 0x2000 pulse
-was below the feel threshold on this TMX; 75% is a useful first test.
-
-### Steering deadzone
-
-`hid-t150` advertises `flat=4095` (about 6.25% of the 900° range) on
-`ABS_X`.  ETS2 honours that as a large centre deadzone even when its own
-deadzone is zero.  The initializer clears the advisory `flat`/`fuzz` values:
-
-```sh
-python3 -m tmxdrv tune
-# ABS_X: flat=0 fuzz=0
-```
-
-The monitor re-applies this after every hotplug.  The game must be restarted
-(or at least re-open the device) to re-read the axis info; ETS2’s log then
-shows `created axis (0): X ... fuzz: 0, flat: 0`.
-
-### Game-exit safety
-
-`hid-t150`’s `input_close` does not send a global stop.  If a game exits while
-a constant effect is active, the wheel can keep pulling.  The monitor is also
-a watchdog: it scans for processes holding the evdev node.  With no opener it
-sets `FF_GAIN=0`; when a game opens the wheel it restores `0xBFFE` (75%).
-The transition is logged:
-
-```
-FF gain 0 (idle; 0 game opener(s))
-FF gain 49150 (active; 1 game opener(s))
-FF gain 0 (idle; 0 game opener(s))
-```
-
-Use `--idle-gain` / `--active-gain` to change the values.  This is why the
-wheel goes light when ETS2 exits.
-
-### Range
-
-The TMX supports 270..900 degrees:
-
-```sh
-HID=$(echo /sys/bus/hid/devices/0003:044F:B67F.*)
-echo 270 | sudo tee "$HID/range"
-echo 900 | sudo tee "$HID/range"
-```
-
-The sysfs file is normally writable by the user via the packaged rule; `sudo`
-is only a fallback.
-
-### Game
-
-Euro Truck Simulator 2 was used for the in-game verification.  ETS2 logs:
-
-```
-Using '/dev/input/event15@usb-044f:b67f...' ('Thrustmaster Thrustmaster TMX
-Racing Wheel') as ui_joy.
-```
-
-It sees one wheel, steering/pedals/buttons work, and steering gives steady
-resistance.  The verified FFB settings were:
-
-| ETS2 setting | Value |
-|---|---|
-| Force Feedback | checked |
-| Overall Gain | 160% |
-| Centering at High Speed | 100% |
-| Centering at Low Speed | 100% |
-| Internal Friction | 100% |
-| Engine Resonance | 0% |
-| Terrain Surface | 0% |
-| Bumps | 0% |
-| Collisions | 50% |
-| Gearbox Grind | 32% |
-| Understeer Slip | 100% |
-| Assisted Steering | 100% |
-
-The profile also has `c_stm_simple 0.0`.  Add Engine Resonance or Bumps back
-to taste; they add vibration on top of the steering resistance.  The stock
-`ffb_lut.sii` is absent in this profile; ETS2 uses its default curve.
-
-Other installed titles that can be tested the same way: American Truck
-Simulator, Assetto Corsa, Assetto Corsa Competizione, BeamNG.drive, Forza
-Horizon 5.
-
-## How it works
-
-```
-b67e (GIP) --0x41/83/0x0001--> b65d (generic) --0x41/83/0x0007--> b67f (full)
-                                                                    |
-                                                          hid-t150 binds
-                                                          evdev + FF
-```
-
-The initializer is in `tmxdrv/usb.py` and `tmxdrv/init.py`; the monitor is
-`tmxdrv/init.py:monitor`.  It uses libusb only for the mode switch.  In full
-mode it never claims the interface, so `hid-t150` remains in control.
-
-The protocol details, including the two-packet TMX quirk, firmware request,
-sysfs attributes and the `hid-t150` force-feedback packet format, are in
-[docs/PROTOCOL.md](docs/PROTOCOL.md).
-
-## Why not a pure-uinput driver?
-
-A pure-userspace evdev/FF device would have to:
-
-1. claim the USB interface (detaching `usbhid`/`hid-t150`),
-2. parse the TMX input reports itself,
-3. translate evdev FF upload/play/stop requests into the wheel's raw
-   interrupt-OUT packets, and
-4. acknowledge uinput FF uploads/erases correctly.
-
-Step 3 is a reimplementation of the existing, working `hid-t150` packet
-format.  The project therefore keeps the userspace part where it is needed
-(the mode switch, which no in-tree driver performs for the TMX) and reuses
-the installed driver for the standard evdev/FF interface.  If a no-kernel-module
-requirement is added, the protocol notes above are the starting point for a
-uinput implementation.
-
-## Investigation notes
-
-An `LD_PRELOAD` shim (`tools/ff_direction_shim.c`) was tried to compensate a
-suspected constant-direction bug in `hid-t150`.  It fixed direction-0 forces
-in isolation, but ETS2 puts its steering force on directions 0x4000/0xC000;
-the shim rotated those to zero and left only the game’s vibration component.
-It is therefore **not used** in the verified path.  The source and wrapper
-remain in `tools/` for experiments; the wrapper only preloads the shim when
-`TMX_FF_SHIM=1` is set.
-
-## Safety
-
-* No firmware changes are made.
-* `init` only sends the documented mode-switch request.
-* `fftest` refuses motor playback unless `--enable-motion` is passed; start
-  with a low gain and a short duration, and keep hands clear.
-* The wheel is left stopped and effects are erased on normal exit and Ctrl-C.
-* The monitor sets `FF_GAIN=0` when no process has the wheel open and restores
-  it when a game opens the wheel, so a game crash/exit cannot leave a pull.
+The GitHub Actions workflow `.github/workflows/release.yml` runs the tests,
+validates that the pushed tag matches `VERSION`, builds all artifacts with
+`nfpm`, and publishes them as a GitHub release. The CDN resolves the new
+release tags automatically.
 
 ## Troubleshooting
 
-* `USB access denied` — install `udev/99-tmx-init.rules` (or run the system
-  service as root) and reload udev.
-* Wheel stays `b65d` — run `python3 -m tmxdrv init -v`; check that the USB
-  node is writable.  A USB replug is a safe retry.
-* Wheel is `b67f` but no FF — check `readlink
-  /sys/bus/hid/devices/0003:044F:B67F.*/driver`; it must be `hid-t150`.
-  `sudo modprobe hid-t150` is the fallback.
-* Two wheels in a game — remove the old autoload rule and ensure only
-  `hid-t150` is bound to `b67f`; do not load `hid-tmff2` for the TMX.
-* Old `tmdrv` process at 100% CPU — it is the obsolete udev rule; remove it.
-* Wheel still pulls after a game exits — the monitor watchdog should set gain
-  0 within 0.5 s.  Check `systemctl status tmx-init` and the monitor log.  As
-  an immediate manual stop:
-  `python3 -c "import evdev; from evdev import ecodes; d=evdev.InputDevice('/dev/input/event15'); d.write_event(evdev.InputEvent(0,0,ecodes.EV_FF,ecodes.FF_GAIN,0)); d.syn()"`
-* In-game FFB is vibration-only — the direction shim must not be loaded.
-  Check the game’s `LD_PRELOAD` (it should contain only Steam’s overlay) and
-  remove any `tmx-ff-wrapper.sh %command%` Steam launch option.
+- **USB access denied** — install the udev rule (above) and replug the wheel.
+- **Wheel stays `b65d`** — run `tmx-init init -v` or press Initialize; check
+  that the USB node is writable. A replug is a safe retry.
+- **Wheel is `b67f` but no FFB** — check
+  `readlink /sys/bus/hid/devices/0003:044F:B67F.*/driver`; it must be
+  `hid-t150`. Install the DKMS module if needed.
+- **Large centre deadzone in ETS2** — restart ETS2 after the monitor clears
+  `ABS_X flat/fuzz`; the log should show `fuzz: 0, flat: 0`.
+- **Wheel still pulls after a game exits** — the monitor watchdog should set
+  gain 0 within 0.5 s. Check `systemctl status tmx-init`; as an immediate
+  stop, run `tmx-init` with a small Python/evdev call or restart the monitor.
+- **Only vibration, no steering resistance in ETS2** — make sure no old
+  `tmx-ff-wrapper.sh` shim is in the Steam launch options. The verified path
+  uses `hid-t150` directly.
+- **Old `tmdrv` process at 100% CPU** — remove the obsolete
+  `/etc/udev/rules.d/99-tmx-autoload.rules` and reload udev.
+
+## Implementation notes
+
+- Mode switch: `0x41/83/wValue=0x0001` (GIP → generic) and
+  `0x41/83/wValue=0x0007` (generic → full). The wheel resets USB while
+  processing the request, so EPIPE/ENODEV is expected.
+- `hid-t150` provides the evdev joystick and force feedback. The userspace
+  monitor never claims the interface in full mode.
+- The monitor clears `ABS_X flat/fuzz` after udev has applied the input ACL.
+- The monitor saves the current FF gain before muting an idle wheel and
+  restores it when a game opens the device.
+- The `LD_PRELOAD` direction shim in `tools/` was an investigation; it is not
+  used because ETS2 carries steering force on directions `0x4000`/`0xC000`,
+  which the original driver already handles. The wrapper only loads it when
+  `TMX_FF_SHIM=1`.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).

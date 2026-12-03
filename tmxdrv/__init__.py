@@ -11,7 +11,7 @@ force-feedback endpoint.  The switch from the first two modes is performed by
 vendor control request 83 (0x53), which is what this package implements.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 VENDOR_ID = 0x044F
 PID_GIP = 0xB67E

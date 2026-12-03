@@ -130,6 +130,28 @@ def wait_for_input_node(timeout: float = 5.0, interval: float = 0.1) -> str | No
     return None
 
 
+def _is_gui_process(pid: int) -> bool:
+    """True for the TMX Control GUI (its live view must not count as a game).
+
+    The GUI launcher sets ``TMX_GUI=1``; for source runs we also recognise the
+    module/command name.  The GUI can therefore keep the event node open for
+    live telemetry without defeating the residual-force watchdog.
+    """
+
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as handle:
+            if b"TMX_GUI=1\x00" in handle.read():
+                return True
+    except OSError:
+        pass
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as handle:
+            command = handle.read()
+        return b"tmxgui" in command or b"tmx-gui" in command
+    except OSError:
+        return False
+
+
 def event_device_openers(node: str, exclude_pid: int | None = None) -> int:
     """Count processes that have *node* open.
 
@@ -153,6 +175,9 @@ def event_device_openers(node: str, exclude_pid: int | None = None) -> int:
     for pid_s in pids:
         if not pid_s.isdigit() or int(pid_s) == exclude_pid:
             continue
+        pid = int(pid_s)
+        if _is_gui_process(pid):
+            continue
         fd_dir = f"/proc/{pid_s}/fd"
         try:
             fds = os.listdir(fd_dir)
@@ -166,6 +191,21 @@ def event_device_openers(node: str, exclude_pid: int | None = None) -> int:
             except OSError:
                 continue
     return count
+
+
+def read_driver_gain() -> int | None:
+    """Read the hid-t150 gain sysfs value, if the wheel is in full mode."""
+
+    dirs = full_hid_dirs()
+    if not dirs:
+        return None
+    value = hid_attribute(dirs[0], "gain")
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
 
 
 def set_ff_gain(node: str, gain: int) -> bool:
@@ -478,8 +518,9 @@ def monitor(
     last_state: tuple[int, int, int] | None = None
     next_attempt = 0.0
     watch_node: str | None = None
-    watch_gain: int | None = None
+    last_openers: int | None = None
     deadzone_node: str | None = None
+    saved_gain = active_gain
     try:
         while True:
             wheels = find_wheels(ctx)
@@ -512,13 +553,13 @@ def monitor(
             full = next((w for w in wheels if w.pid == PID_FULL), None)
             if full is None:
                 watch_node = None
-                watch_gain = None
+                last_openers = None
                 deadzone_node = None
             else:
                 node = find_input_node()
                 if node is None:
                     watch_node = None
-                    watch_gain = None
+                    last_openers = None
                     deadzone_node = None
                 else:
                     # The input node can appear a fraction of a second before
@@ -530,8 +571,26 @@ def monitor(
                             deadzone_node = node
 
                     openers = event_device_openers(node)
-                    desired = active_gain if openers > 0 else idle_gain
-                    if node != watch_node or desired != watch_gain:
+                    current_gain = read_driver_gain()
+                    if current_gain is not None and current_gain > 0:
+                        saved_gain = current_gain
+
+                    new_node = node != watch_node
+                    transition = new_node or (
+                        last_openers is not None and openers != last_openers
+                    )
+                    if transition:
+                        if openers > 0:
+                            # A game opened the wheel.  Preserve the user's
+                            # configured gain if it is currently non-zero;
+                            # otherwise restore the last active value.
+                            desired = (
+                                current_gain
+                                if current_gain is not None and current_gain > 0
+                                else saved_gain
+                            )
+                        else:
+                            desired = idle_gain
                         if set_ff_gain(node, desired):
                             log.info(
                                 "FF gain %d (%s; %d game opener(s))",
@@ -540,7 +599,7 @@ def monitor(
                                 openers,
                             )
                             watch_node = node
-                            watch_gain = desired
+                            last_openers = openers
 
             if once:
                 return
