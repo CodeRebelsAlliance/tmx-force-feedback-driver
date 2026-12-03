@@ -68,9 +68,23 @@ not counted as a force-feedback pass.
 `c_ff_gearbox 0.32`, `c_ff_undrstr 1.0`, `c_ff_assist 1.0`,
 `c_stm_simple 0.0`.
 
+## Deployment status
+
+* System-wide install and reboot were **not applied**: the user deferred them.
+* The checkout runs the verified monitor manually; the wheel is in `b67f`.
+* The packaging was validated in a temporary prefix:
+  `make install-user USER_LIB=... USER_BIN=... USER_UNIT=...` installed the
+  package and wrapper, the installed wrapper reported the wheel correctly,
+  and `make uninstall-user` removed it.  No system files were changed.
+* To deploy when approved:
+  `sudo make install-system`
+  `sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=usb`
+  `sudo systemctl daemon-reload && sudo systemctl enable --now tmx-init.service`
+  then reboot and run `python3 -m tmxdrv doctor` (or `/usr/local/bin/tmx-init doctor`).
+
 ## Remaining gaps
 
-* Final reboot test (service enabled at boot).
+* Final reboot test (service enabled at boot) — deferred with the install.
 * The driver’s `input_close` does not stop effects; the userspace monitor
   watchdog compensates by setting gain 0 when the last game closes.  A
   one-line kernel fix would be cleaner but is not required for the verified
