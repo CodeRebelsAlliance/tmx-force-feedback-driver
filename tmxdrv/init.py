@@ -479,6 +479,7 @@ def monitor(
     next_attempt = 0.0
     watch_node: str | None = None
     watch_gain: int | None = None
+    deadzone_node: str | None = None
     try:
         while True:
             wheels = find_wheels(ctx)
@@ -512,12 +513,22 @@ def monitor(
             if full is None:
                 watch_node = None
                 watch_gain = None
+                deadzone_node = None
             else:
                 node = find_input_node()
                 if node is None:
                     watch_node = None
                     watch_gain = None
+                    deadzone_node = None
                 else:
+                    # The input node can appear a fraction of a second before
+                    # udev has applied its uaccess ACL.  Retry until the
+                    # advisory flat/fuzz values are cleared, rather than
+                    # giving up after the first EACCES.
+                    if node != deadzone_node:
+                        if clear_steering_deadzone(node) is not None:
+                            deadzone_node = node
+
                     openers = event_device_openers(node)
                     desired = active_gain if openers > 0 else idle_gain
                     if node != watch_node or desired != watch_gain:

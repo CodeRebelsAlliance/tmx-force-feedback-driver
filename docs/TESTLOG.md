@@ -22,7 +22,8 @@ not counted as a force-feedback pass.
 |---|---|---|
 | Cold attach | `b67e` then `b65d`, no evdev | `lsusb`, `/proc/bus/input/devices` |
 | Manual libusb switch | `b65d` → `b67f` | `lsusb`, `tmxdrv status` |
-| Automatic init after replug | pass | monitor log: `b65d` → request 0x0007 → `b67f`, `hid-t150`, fw 20 |
+| Automatic init after replug | pass | monitor log: `b67e` → 0x0001 → `b65d` → 0x0007 → `b67f`, `hid-t150`, fw 20 |
+| Deadzone retry after permission race | pass | reset `flat=4095/fuzz=255`; monitor cleared to 0 within 0.5 s |
 | Automatic init after reboot | pending final reboot | systemd service to be enabled |
 
 ## Input
