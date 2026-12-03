@@ -1,0 +1,17 @@
+[Unit]
+Description=Thrustmaster TMX mode initializer
+Documentation=file:///usr/local/share/doc/tmxdrv/README.md
+After=systemd-udevd.service
+# The monitor handles both a wheel present at boot and later hotplug.
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=/usr/local/lib/tmxdrv
+ExecStart=/usr/local/bin/tmx-init monitor
+Restart=always
+RestartSec=2
+# Keep the daemon lightweight; it only polls libusb every 500 ms.
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

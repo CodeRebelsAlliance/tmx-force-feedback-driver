@@ -1,0 +1,10 @@
+# Thrustmaster TMX userspace initializer
+#
+# The wheel enumerates as 044f:b67e (Xbox/GIP) or 044f:b65d (generic HID)
+# before it is switched to 044f:b67f.  The userspace initializer needs
+# read/write access to the USB device node in those two modes.
+#
+# MODE 0660 + uaccess gives the logged-in seat user an ACL; a system service
+# running as root does not depend on this rule.
+SUBSYSTEM=="usb", ATTRS{idVendor}=="044f", ATTRS{idProduct}=="b67e", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="044f", ATTRS{idProduct}=="b65d", MODE="0660", TAG+="uaccess"

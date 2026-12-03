@@ -1,0 +1,15 @@
+[Unit]
+Description=Thrustmaster TMX mode initializer (user)
+Documentation=file://%h/.local/share/tmxdrv/README.md
+After=default.target
+
+[Service]
+Type=simple
+Environment=PYTHONPATH=%h/.local/share/tmxdrv
+ExecStart=%h/.local/bin/tmx-init monitor
+Restart=always
+RestartSec=2
+Nice=10
+
+[Install]
+WantedBy=default.target
