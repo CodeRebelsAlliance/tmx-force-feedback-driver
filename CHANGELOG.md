@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+- Fixed `enable_autocenter` permission: the packaged udev rule now makes
+  `range`, `gain`, `autocenter` and `enable_autocenter` writable for the
+  logged-in user. Applying settings and Reset defaults no longer fail with
+  EACCES.
+
 ## 0.2.1
 
 - Fixed full-mode USB permissions: the udev rule now grants `0666` to
