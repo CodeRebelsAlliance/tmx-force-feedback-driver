@@ -94,13 +94,13 @@ overrides:
   deb:
     depends:
       - python3
-      - python3-usb
+      - python3-libusb1
       - python3-evdev
       - python3-pyside6.qtwidgets
   rpm:
     depends:
       - python3
-      - python3-pyusb
+      - python3-libusb1
       - python3-evdev
       - python3-pyside6
 contents:

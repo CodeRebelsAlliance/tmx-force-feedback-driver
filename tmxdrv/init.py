@@ -318,7 +318,7 @@ def _result_for(device: WheelDevice, changed: bool, notes: list[str] | None = No
 
 
 def _usb_devices_in_mode(device: WheelDevice):
-    """Yield the live pyusb device matching a snapshot."""
+    """Yield the live libusb1 device matching a snapshot."""
 
     with usb1.USBContext() as ctx:
         for dev in ctx.getDeviceList(skip_on_error=True):

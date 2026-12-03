@@ -37,7 +37,7 @@ Usage: $0 [options]
   -h, --help          show this help
 
 Dependencies:
-  python3, python3-pyusb, python3-evdev, PySide6 (GUI), hid-t150 DKMS driver.
+  python3, python3-libusb1, python3-evdev, PySide6 (GUI), hid-t150 DKMS driver.
 EOF
 }
 
@@ -99,26 +99,26 @@ detect_hints() {
     fi
     case "$os_id $os_like" in
         *arch*|*manjaro*)
-            echo "  Arch:   sudo pacman -S python-pyusb python-evdev pyside6"
+            echo "  Arch:   sudo pacman -S python-libusb1 python-evdev pyside6"
             ;;
         *debian*|*ubuntu*|*linuxmint*|*pop*)
-            echo "  Debian: sudo apt install python3-usb python3-evdev python3-pyside6.qtwidgets"
+            echo "  Debian: sudo apt install python3-libusb1 python3-evdev python3-pyside6.qtwidgets"
             ;;
         *fedora*|*rhel*|*centos*)
-            echo "  Fedora: sudo dnf install python3-pyusb python3-evdev python3-pyside6"
+            echo "  Fedora: sudo dnf install python3-libusb1 python3-evdev python3-pyside6"
             ;;
         *suse*)
-            echo "  openSUSE: sudo zypper install python3-pyusb python3-evdev python3-pyside6"
+            echo "  openSUSE: sudo zypper install python3-libusb1 python3-evdev python3-pyside6"
             ;;
         *)
-            echo "  Generic: $PYTHON -m pip install --user pyusb evdev PySide6"
+            echo "  Generic: $PYTHON -m pip install --user libusb1 evdev PySide6"
             ;;
     esac
 }
 
 check_deps() {
     missing=""
-    "$PYTHON" -c 'import usb1' >/dev/null 2>&1 || missing="$missing pyusb"
+    "$PYTHON" -c 'import usb1' >/dev/null 2>&1 || missing="$missing libusb1"
     "$PYTHON" -c 'import evdev' >/dev/null 2>&1 || missing="$missing evdev"
     if [ "$INSTALL_GUI" = 1 ]; then
         "$PYTHON" -c 'import PySide6' >/dev/null 2>&1 || missing="$missing PySide6"

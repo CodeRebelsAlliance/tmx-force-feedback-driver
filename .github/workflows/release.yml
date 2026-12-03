@@ -17,7 +17,7 @@ jobs:
       - name: Install runtime test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-usb python3-evdev
+          sudo apt-get install -y python3-libusb1 python3-evdev
       - name: Compile and run unit tests
         run: |
           /usr/bin/python3 -m compileall tmxdrv tmxgui

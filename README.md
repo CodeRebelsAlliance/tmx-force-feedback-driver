@@ -61,7 +61,7 @@ notes are in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 ## Requirements
 
 - Linux with Python 3.10+.
-- PySide6, `pyusb` and `python-evdev`.
+- PySide6, `libusb1` and `python-evdev`.
 - The `hid-t150` DKMS driver for TMX input and force feedback.
 - systemd and udev for the monitor service and USB permissions (recommended).
 - A desktop with a system tray for the tray icon.
@@ -70,11 +70,11 @@ Install the Python modules with your distribution:
 
 | Distribution | Command |
 |---|---|
-| Arch / CachyOS | `sudo pacman -S python-pyusb python-evdev pyside6` |
-| Debian / Ubuntu | `sudo apt install python3-usb python3-evdev python3-pyside6.qtwidgets` |
-| Fedora | `sudo dnf install python3-pyusb python3-evdev python3-pyside6` |
-| openSUSE | `sudo zypper install python3-pyusb python3-evdev python3-pyside6` |
-| Other | `python3 -m pip install --user pyusb evdev PySide6` |
+| Arch / CachyOS | `sudo pacman -S python-libusb1 python-evdev pyside6` |
+| Debian / Ubuntu | `sudo apt install python3-libusb1 python3-evdev python3-pyside6.qtwidgets` |
+| Fedora | `sudo dnf install python3-libusb1 python3-evdev python3-pyside6` |
+| openSUSE | `sudo zypper install python3-libusb1 python3-evdev python3-pyside6` |
+| Other | `python3 -m pip install --user libusb1 evdev PySide6` |
 
 The installer checks these and prints the right command if something is
 missing. It does **not** install packages or kernel modules automatically.
