@@ -102,8 +102,8 @@ or from the CDN app page:
 ### Portable tarball (any distribution)
 
 ```sh
-tar xf TMXForceFeedbackDriver-0.2.0-linux-x64.tar.gz
-cd TMXForceFeedbackDriver-0.2.0
+tar xf TMXForceFeedbackDriver-0.2.1-linux-x64.tar.gz
+cd TMXForceFeedbackDriver-0.2.1
 ./install.sh --user
 systemctl --user enable --now tmx-init.service
 tmx-gui
@@ -124,7 +124,7 @@ monitor unit, and `--no-gui` installs the CLI/monitor only.
 ### Debian / Ubuntu
 
 ```sh
-sudo apt install ./TMXForceFeedbackDriver-0.2.0-linux-x64.deb
+sudo apt install ./TMXForceFeedbackDriver-0.2.1-linux-x64.deb
 sudo systemctl enable --now tmx-init.service
 tmx-gui
 ```
@@ -132,8 +132,8 @@ tmx-gui
 ### Fedora / openSUSE
 
 ```sh
-sudo dnf install ./TMXForceFeedbackDriver-0.2.0-linux-x64.rpm
-# or: sudo zypper install ./TMXForceFeedbackDriver-0.2.0-linux-x64.rpm
+sudo dnf install ./TMXForceFeedbackDriver-0.2.1-linux-x64.rpm
+# or: sudo zypper install ./TMXForceFeedbackDriver-0.2.1-linux-x64.rpm
 sudo systemctl enable --now tmx-init.service
 tmx-gui
 ```
@@ -226,11 +226,11 @@ python3 -m tmxdrv status   # CLI status
 Build release artifacts:
 
 ```sh
-./packaging/build-release.sh 0.2.0
-# dist/TMXForceFeedbackDriver-0.2.0-linux-x64.tar.gz
-# dist/TMXForceFeedbackDriver-0.2.0-linux-x64.deb   (when nfpm is installed)
-# dist/TMXForceFeedbackDriver-0.2.0-linux-x64.rpm
-# dist/TMXForceFeedbackDriver-0.2.0-SHA256SUMS.txt
+./packaging/build-release.sh 0.2.1
+# dist/TMXForceFeedbackDriver-0.2.1-linux-x64.tar.gz
+# dist/TMXForceFeedbackDriver-0.2.1-linux-x64.deb   (when nfpm is installed)
+# dist/TMXForceFeedbackDriver-0.2.1-linux-x64.rpm
+# dist/TMXForceFeedbackDriver-0.2.1-SHA256SUMS.txt
 ```
 
 The GitHub Actions workflow `.github/workflows/release.yml` runs the tests,

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1
+
+- Fixed full-mode USB permissions: the udev rule now grants `0666` to
+  `044f:b67f` as well, so the user-level GUI/CLI can enumerate and open the
+  wheel after it has been switched to full PC mode. Previously the first
+  initialization worked, then the GUI lost the `b67f` node and showed red.
+- The installer now restarts an already-active monitor service during
+  `--update`, so an auto-update immediately activates the new monitor code.
+
 ## 0.2.0
 
 - Added **TMX Control**, a lightweight Qt/PySide6 tray application:

@@ -12,6 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
+VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 FONT_BOLD = "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"
 FONT_REGULAR = "/usr/share/fonts/TTF/DejaVuSans.ttf"
 ACCENT = (90, 167, 255)
@@ -113,7 +114,7 @@ def make_banner(width: int = 1600, height: int = 500) -> Image.Image:
     )
     draw.text(
         (524, 300),
-        "v0.2.0  ·  GPL-3.0  ·  CodeRebelsAlliance",
+        f"v{VERSION}  ·  GPL-3.0  ·  CodeRebelsAlliance",
         font=chip_font,
         fill=(120, 136, 158),
     )

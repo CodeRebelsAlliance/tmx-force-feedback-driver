@@ -233,6 +233,17 @@ EOF
                 systemctl enable --now tmx-init.service
             fi
         fi
+        if [ "$UPDATE" = 1 ]; then
+            if [ "$MODE" = "user" ]; then
+                if systemctl --user is-active --quiet tmx-init.service; then
+                    systemctl --user restart tmx-init.service || true
+                fi
+            else
+                if systemctl is-active --quiet tmx-init.service; then
+                    systemctl restart tmx-init.service || true
+                fi
+            fi
+        fi
     fi
 }
 
